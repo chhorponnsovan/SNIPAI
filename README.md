@@ -2,7 +2,7 @@
 
 Snip part of the screen, then ask AI about it, with the answer drawn on top of the snip.
 
-**Status: phase 3.** Tray app, global hotkey, instant freeze-frame capture on every monitor, a toolbar in the style of the Windows Snipping Tool, and **✦ Ask AI**. Gemini answers about the snip and draws on it live: boxes, arrows, highlights, labels and numbered steps. An Android app (Flutter) is in progress in `android_app/`.
+**Status: phase 3.** Tray app, global hotkey, instant freeze-frame capture on every monitor, a toolbar in the style of the Windows Snipping Tool, and **✦ Ask AI**. Gemini answers about the snip and draws on it live: boxes, arrows, highlights, labels and numbered steps. The Android app (Flutter) is in [`android_app/`](android_app/README.md): share a screenshot to it and it answers and draws the same way.
 
 ## Run
 
