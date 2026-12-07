@@ -227,12 +227,20 @@ svg .fill { fill: currentColor; stroke: none; }
 .ai-head .sparkle { width: 16px; height: 16px; color: var(--accent); }
 .ai-name { font-weight: 600; }
 .ai-model {
+  max-width: 190px;
+  font: inherit;
   font-size: 11px;
   color: var(--fg-muted);
-  padding: 1px 6px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: var(--btn-hover);
+  outline: none;
+  cursor: pointer;
 }
+.ai-model:hover { border-color: var(--sep); color: var(--fg); }
+.ai-model:focus-visible { border-color: var(--accent); }
+.ai-model option { background: var(--bar-bg); color: var(--fg); }
 .grow { flex: 1; }
 
 .icon-btn {

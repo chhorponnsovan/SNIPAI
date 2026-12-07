@@ -25,7 +25,9 @@ interface Window {
     selectionStarted(): void;
     action(action: 'copy' | 'save', rect: SnipRect, withInk?: boolean): void;
     ai: {
-      state(): Promise<{ hasKey: boolean; model: string }>;
+      state(): Promise<{ hasKey: boolean; model: string; choices: { id: string; label: string }[] }>;
+      setModel(model: string): Promise<string>;
+      onModel(cb: (m: { requestId: number; model: string; fallback: boolean }) => void): void;
       setKey(key: string): Promise<{ ok: boolean; error?: string }>;
       openKeyPage(): void;
       ask(question: string, rect: SnipRect): void;

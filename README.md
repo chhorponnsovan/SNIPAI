@@ -35,7 +35,8 @@ The first time you click **✦ Ask AI**, SnipAI asks for a Gemini API key. You c
 - The answer streams into the panel next to the snip, and the drawings animate onto the snip as they arrive. Numbered chips in the text match the drawings; hover a chip to highlight its drawing.
 - Follow-up questions keep the conversation. The selection is locked while it lasts, and starting a new selection starts a new conversation.
 - **Copy** and **Save** include the drawings while they're visible. Hide them with **D** to copy the plain snip.
-- Model and thinking level are in `config.json` (tray → **Open config file**). The defaults are `"model": "gemini-3.8-flash"` and `"thinkingLevel": "LOW"`; raise thinking to `MEDIUM` or `HIGH` for harder questions, at some cost in speed. Snips are sent to Google's Gemini API only when you ask a question.
+- **Model:** pick it from the dropdown in the panel header. The default is Gemini 3.6 Flash. If the chosen model is busy (Google's "high demand" error), rate-limited or unavailable before it starts answering, SnipAI tries `fallbackModels` in order (3.1 Flash-Lite, 3.8 Flash, then the Flash alias) and notes which model answered.
+- `config.json` (tray → **Open config file**) holds `model`, `fallbackModels` and `thinkingLevel` (default `LOW`; raise it to `MEDIUM` or `HIGH` for harder questions, at some cost in speed). Snips are sent to Google's Gemini API only when you ask a question.
 
 ## How it works
 

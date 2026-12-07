@@ -99,7 +99,9 @@ export async function runSelfTest(overlays: OverlayManager, outDir: string): Pro
     if (aiBtn) await click(centre(aiBtn));
     await sleep(200);
     checks.aiPanelOpens = !!(await rectOf('#ai-panel'));
-    checks.asksForKeyFirst = !!(await rectOf('#ai-setup'));
+    // With no saved key the panel asks for one; with a key it goes straight to the question box.
+    const hadKey = existsSync(join(app.getPath('userData'), 'gemini-key.bin'));
+    checks.asksForKeyFirst = hadKey ? !(await rectOf('#ai-setup')) : !!(await rectOf('#ai-setup'));
     await snapshot('3-ai-key-setup.png');
 
     // --- ask with a fake Gemini: answer streams in, drawings appear ---
@@ -109,6 +111,7 @@ export async function runSelfTest(overlays: OverlayManager, outDir: string): Pro
     const fake = await startFakeGemini();
     process.env.SNIPAI_GEMINI_BASE = fake.base;
     process.env.GEMINI_API_KEY = 'selftest-key';
+    if (hadKey) await js(`document.querySelector('#ai-setup').hidden = false`); // exercise the form anyway
     await js(`document.querySelector('#ai-key').value = 'selftest-key';
       document.querySelector('#ai-key-form').requestSubmit();`);
     await sleep(400);
@@ -131,6 +134,13 @@ export async function runSelfTest(overlays: OverlayManager, outDir: string): Pro
     checks.aiText = ai.text.includes('The error is on line 12');
     checks.aiRefChips = ai.refs.join(',') === '1,2,3';
     checks.selectionLockedDuringAi = ai.locked;
+    // First model was "busy"; the answer must come from a different, fallback model.
+    report.modelsTried = fake.models.map((u) => u.split('/models/')[1]?.split(':')[0]);
+    const tried = report.modelsTried as string[];
+    checks.fallsBackWhenBusy = tried.length >= 2 && tried[0] !== tried[1];
+    report.fallbackNote = await js<string>(`document.querySelector('#ai-thread .turn.ai .status')?.textContent ?? ''`);
+    checks.saysWhichModelAnswered = /Answered by/.test(report.fallbackNote as string);
+    checks.modelPickerFilled = await js<boolean>(`document.querySelector('#ai-model').options.length >= 4`);
     checks.aiFinished = !ai.busy;
     checks.sentImageAndQuestion =
       !!fake.requests[0]?.contents?.[0]?.parts?.[0]?.inline_data?.data &&
@@ -215,8 +225,10 @@ export async function runSelfTest(overlays: OverlayManager, outDir: string): Pro
  * A stand-in for the Gemini API: accepts any key, and streams a canned answer
  * in small SSE chunks (splitting JSON lines mid-way, like the real thing).
  */
-async function startFakeGemini(): Promise<{ base: string; requests: any[]; close: () => void }> {
+async function startFakeGemini(): Promise<{ base: string; requests: any[]; models: string[]; close: () => void }> {
   const requests: any[] = [];
+  const models: string[] = [];
+  let busyServed = false;
   const answer = [
     '{"t":"text","v":"The error is on line 12: "}',
     '{"t":"box","id":"a1","b":[120,80,300,620],"label":"TypeError here","color":"red"}',
@@ -235,6 +247,16 @@ async function startFakeGemini(): Promise<{ base: string; requests: any[]; close
         res.end('{"models":[]}');
         return;
       }
+      // The first model asked is "overloaded", like Gemini on a busy day.
+      if (!busyServed) {
+        busyServed = true;
+        models.push(req.url ?? '');
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE',
+          message: 'This model is currently experiencing high demand. Please try again later.' } }));
+        return;
+      }
+      models.push(req.url ?? '');
       requests.push(JSON.parse(body));
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const text = requests.length === 1 ? answer : '{"t":"text","v":"Because it runs first."}\n';
@@ -249,5 +271,5 @@ async function startFakeGemini(): Promise<{ base: string; requests: any[]; close
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const port = (server.address() as { port: number }).port;
-  return { base: `http://127.0.0.1:${port}/v1beta`, requests, close: () => server.close() };
+  return { base: `http://127.0.0.1:${port}/v1beta`, requests, models, close: () => server.close() };
 }

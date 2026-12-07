@@ -18,6 +18,8 @@ interface Turn {
   body: HTMLDivElement;
   status: HTMLDivElement;
   done: boolean;
+  /** Set when a fallback model answered instead of the chosen one. */
+  fellBackTo?: string;
 }
 
 export interface PanelHost {
@@ -41,7 +43,8 @@ export class AiPanel {
   private form = $<HTMLFormElement>('#ai-form');
   private input = $<HTMLTextAreaElement>('#ai-q');
   private sendBtn = $<HTMLButtonElement>('#ai-send');
-  private modelEl = $<HTMLSpanElement>('#ai-model');
+  private modelEl = $<HTMLSelectElement>('#ai-model');
+  private labels = new Map<string, string>();
   private inkToggle = $<HTMLButtonElement>('#ai-ink-toggle');
 
   private turns: Turn[] = [];
@@ -52,6 +55,11 @@ export class AiPanel {
   constructor(private ink: Ink, private host: PanelHost) {
     window.snip.ai.onEvent(({ requestId, ev }) => this.onEvent(requestId, ev));
     window.snip.ai.onDone((m) => this.onDone(m));
+    window.snip.ai.onModel((m) => this.onModel(m));
+    this.modelEl.addEventListener('change', async () => {
+      this.modelEl.value = await window.snip.ai.setModel(this.modelEl.value);
+      this.input.focus({ preventScroll: true });
+    });
 
     $('#ai-close').addEventListener('click', () => this.close());
     $('#ai-get-key').addEventListener('click', () => window.snip.ai.openKeyPage());
@@ -103,7 +111,16 @@ export class AiPanel {
     this.el.hidden = false;
     const state = await window.snip.ai.state();
     this.hasKey = state.hasKey;
-    this.modelEl.textContent = state.model;
+    this.labels = new Map(state.choices.map((c) => [c.id, c.label]));
+    this.modelEl.replaceChildren(
+      ...state.choices.map((c) => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.label;
+        return o;
+      }),
+    );
+    this.modelEl.value = state.model;
     this.setup.hidden = this.hasKey;
     this.updateControls();
     this.host.relayout();
@@ -180,6 +197,16 @@ export class AiPanel {
     window.snip.ai.ask(question, sel);
   }
 
+  /** Which model is answering; a fallback means the chosen one was busy. */
+  private onModel(m: { requestId: number; model: string; fallback: boolean }): void {
+    const turn = this.turns.find((t) => t.requestId === m.requestId);
+    if (!turn || turn.done || !m.fallback) return;
+    const name = this.labels.get(m.model) ?? m.model;
+    turn.status.innerHTML = '<span class="dots"><i></i><i></i><i></i></span> ';
+    turn.status.append(`Busy model, trying ${name}…`);
+    turn.fellBackTo = name;
+  }
+
   private onEvent(requestId: number, ev: AiEvent): void {
     const turn = this.turns.find((t) => t.requestId === requestId);
     if (!turn || turn.done) return;
@@ -214,6 +241,8 @@ export class AiPanel {
       turn.status.textContent = 'Stopped.';
     } else if (m.finishReason === 'MAX_TOKENS') {
       turn.status.textContent = 'The answer was cut off (length limit).';
+    } else if (turn.fellBackTo) {
+      turn.status.textContent = `Answered by ${turn.fellBackTo} (your chosen model was busy).`;
     } else {
       turn.status.remove();
     }

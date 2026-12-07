@@ -140,6 +140,11 @@ export async function streamGenerate(opts: StreamOptions): Promise<StreamResult>
   return { modelParts: [part], finishReason };
 }
 
+/** History parts safe to send to any model (thought signatures are model-specific). */
+export function portableParts(parts: GeminiPart[]): GeminiPart[] {
+  return parts.map(({ thoughtSignature: _sig, ...rest }) => rest);
+}
+
 /** Cheap key check: lists one model. Returns an error message, or null if the key works. */
 export async function checkKey(apiKey: string): Promise<string | null> {
   try {

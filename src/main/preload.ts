@@ -48,7 +48,12 @@ contextBridge.exposeInMainWorld('snip', {
     ipcRenderer.send('overlay:action', { action, rect, withInk });
   },
   ai: {
-    state: (): Promise<{ hasKey: boolean; model: string }> => ipcRenderer.invoke('ai:state'),
+    state: (): Promise<{ hasKey: boolean; model: string; choices: { id: string; label: string }[] }> =>
+      ipcRenderer.invoke('ai:state'),
+    setModel: (model: string): Promise<string> => ipcRenderer.invoke('ai:set-model', model),
+    onModel(cb: (m: { requestId: number; model: string; fallback: boolean }) => void) {
+      ipcRenderer.on('ai:model', (_e, m) => cb(m));
+    },
     setKey: (key: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ai:set-key', key),
     openKeyPage: () => ipcRenderer.send('ai:open-key-page'),
     ask: (question: string, rect: SelectionRect) => ipcRenderer.send('ai:ask', { question, rect }),

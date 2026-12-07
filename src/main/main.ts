@@ -2,7 +2,7 @@ import { app, clipboard, dialog, globalShortcut, Menu, Notification, shell, Tray
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { loadConfig, getConfigPath, Config } from './config';
+import { loadConfig, saveConfig, getConfigPath, Config } from './config';
 import { createTrayIcon } from './icon';
 import { OverlayManager, SnipResult } from './overlay';
 import { AiService, forgetKey } from './ai';
@@ -35,7 +35,14 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     config = loadConfig();
     overlays = new OverlayManager(handleSnip);
-    const ai = new AiService(() => config, (sender, rect) => overlays!.crop(sender, rect));
+    const ai = new AiService(
+      () => config,
+      (model) => {
+        config = { ...config, model };
+        saveConfig(config);
+      },
+      (sender, rect) => overlays!.crop(sender, rect),
+    );
     overlays.onClose = (id) => ai.reset(id);
     createTray();
     if (process.env.SNIPAI_SELFTEST) {

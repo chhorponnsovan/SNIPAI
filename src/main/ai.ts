@@ -1,8 +1,8 @@
 import { app, ipcMain, safeStorage, shell, NativeImage, WebContents } from 'electron';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { Config } from './config';
-import { checkKey, GeminiContent, streamGenerate } from './gemini';
+import { Config, MODEL_CHOICES } from './config';
+import { checkKey, GeminiContent, GeminiError, portableParts, streamGenerate, StreamResult } from './gemini';
 import { ReplyParser } from './protocol';
 import { SYSTEM_PROMPT } from './prompt';
 
@@ -55,9 +55,21 @@ export class AiService {
 
   constructor(
     private getConfig: () => Config,
+    private setModel: (model: string) => void,
     private crop: (sender: WebContents, rect: Rect) => NativeImage | null,
   ) {
-    ipcMain.handle('ai:state', () => ({ hasKey: !!loadKey(), model: this.getConfig().model }));
+    ipcMain.handle('ai:state', () => {
+      const model = this.getConfig().model;
+      const choices = MODEL_CHOICES.some((c) => c.id === model)
+        ? MODEL_CHOICES
+        : [{ id: model, label: model }, ...MODEL_CHOICES]; // a custom model from config.json
+      return { hasKey: !!loadKey(), model, choices };
+    });
+
+    ipcMain.handle('ai:set-model', (_e, model: string) => {
+      if (typeof model === 'string' && /^[\w.-]+$/.test(model)) this.setModel(model);
+      return this.getConfig().model;
+    });
 
     ipcMain.handle('ai:set-key', async (_e, key: string) => {
       key = String(key ?? '').trim();
@@ -124,22 +136,38 @@ export class AiService {
     const parser = new ReplyParser();
     const cfg = this.getConfig();
     const started = Date.now();
+    const models = [cfg.model, ...cfg.fallbackModels.filter((m) => m && m !== cfg.model)];
 
     try {
-      const result = await streamGenerate({
-        apiKey,
-        model: cfg.model,
-        thinkingLevel: cfg.thinkingLevel,
-        system: SYSTEM_PROMPT,
-        contents,
-        signal: abort.signal,
-        onText: (chunk) => {
-          for (const ev of parser.push(chunk)) send('ai:event', { requestId, ev });
-        },
-      });
+      let result: StreamResult | undefined;
+      let streamed = false;
+      for (let i = 0; i < models.length; i++) {
+        const model = models[i];
+        send('ai:model', { requestId, model, fallback: i > 0 });
+        try {
+          result = await streamGenerate({
+            apiKey,
+            model,
+            thinkingLevel: cfg.thinkingLevel,
+            system: SYSTEM_PROMPT,
+            contents,
+            signal: abort.signal,
+            onText: (chunk) => {
+              streamed = true;
+              for (const ev of parser.push(chunk)) send('ai:event', { requestId, ev });
+            },
+          });
+          break;
+        } catch (err) {
+          // Busy or unavailable before any answer arrived: try the next model.
+          if (streamed || i === models.length - 1 || !shouldFallBack(err)) throw err;
+          console.warn(`Gemini model ${model} failed, trying ${models[i + 1]}:`, (err as Error).message);
+        }
+      }
+      if (!result) throw new Error('No model answered.');
       for (const ev of parser.end()) send('ai:event', { requestId, ev });
       if (convo.requestId === requestId) {
-        convo.history = [...contents, { role: 'model', parts: result.modelParts }];
+        convo.history = [...contents, { role: 'model', parts: portableParts(result.modelParts) }];
       }
       send('ai:done', { requestId, ms: Date.now() - started, finishReason: result.finishReason });
     } catch (err) {
@@ -154,6 +182,12 @@ export class AiService {
       if (convo.abort === abort) convo.abort = undefined;
     }
   }
+}
+
+/** Overloaded (503), rate-limited (429), server error (500) or unknown model (404). */
+function shouldFallBack(err: unknown): boolean {
+  if (!(err instanceof GeminiError)) return false;
+  return [404, 429, 500, 503].includes(err.status ?? 0) || /high demand|overloaded|unavailable/i.test(err.message);
 }
 
 function encodeImage(img: NativeImage): { mime_type: string; data: string } {
