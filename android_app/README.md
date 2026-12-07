@@ -18,7 +18,9 @@ The app follows the shared protocol in [`../docs/ai-protocol.md`](../docs/ai-pro
 
 The key is stored with `flutter_secure_storage` (Android Keystore-backed encrypted storage). It is sent only to `generativelanguage.googleapis.com`, in the `x-goog-api-key` header. It is never bundled in the app or committed to the repo.
 
-**Model:** the default is `gemini-3.8-flash`, the current fast Flash model with image input. You can type any other model id in Settings (for example `gemini-3.5-flash-lite` for lower cost). **Test key** checks both the key and the model name.
+**Model:** the default is `gemini-3.6-flash` (stable and quick). Settings also offers 3.8 Flash (newest, but often overloaded), 3.5 Flash-Lite (fastest), 3.1 Flash-Lite and `gemini-flash-latest`, and you can type any other model id. **Test key** checks both the key and the model name.
+
+**Busy models:** if the chosen model fails with 404, 429, 500 or 503 (or says it is overloaded) *before* any answer text arrives, SnipAI retries with `gemini-3.1-flash-lite`, then `gemini-3.8-flash`, then `gemini-flash-latest` (skipping the chosen one). The answer then says which model answered. Once text has started streaming, it never switches models. This matches the desktop app.
 
 ## Installing the APK on a phone
 

@@ -22,6 +22,15 @@ class ChatTurn {
   bool streaming = true;
   String? error;
 
+  /// The model the user chose for this turn.
+  String chosenModel = '';
+
+  /// The model currently answering (or that answered).
+  String? model;
+
+  /// True when [model] is a fallback because the chosen one was busy.
+  bool fellBack = false;
+
   String get answer => _answer.toString();
 
   Annotation? drawing(String id) {
@@ -43,7 +52,7 @@ class SnipSession extends ChangeNotifier {
 
   final List<ChatTurn> turns = [];
   final Stopwatch _clock = Stopwatch()..start();
-  StreamSubscription<String>? _sub;
+  StreamSubscription<ReplyStreamEvent>? _sub;
 
   int? _shownTurn;
   String? _selectedId;
@@ -138,14 +147,13 @@ class SnipSession extends ChangeNotifier {
         if (t.error == null && t.rawReply.isNotEmpty)
           HistoryTurn(question: t.question, reply: t.rawReply),
     ];
-    final turn = ChatTurn(q);
+    final turn = ChatTurn(q)..chosenModel = settings.model;
     turns.add(turn);
     _shownTurn = null;
     _selectedId = null;
     notifyListeners();
 
     final parser = NdjsonReplyParser();
-    final client = GeminiClient(apiKey: settings.apiKey, model: settings.model);
 
     void apply(List<ProtocolEvent> events) {
       if (events.isEmpty) return;
@@ -180,11 +188,24 @@ class SnipSession extends ChangeNotifier {
       notifyListeners();
     }
 
-    _sub = client
-        .streamReply(
-            image: uploadBytes, mimeType: uploadMime, history: history, question: q)
-        .listen(
-          (chunk) => apply(parser.add(chunk)),
+    _sub = streamWithFallback(
+      models: modelChain(settings.model, SettingsStore.fallbackModels),
+      clientFor: (model) => GeminiClient(apiKey: settings.apiKey, model: model),
+      image: uploadBytes,
+      mimeType: uploadMime,
+      history: history,
+      question: q,
+    ).listen(
+          (event) {
+            switch (event) {
+              case ModelAttempt(:final model, :final fallback):
+                turn.model = model;
+                turn.fellBack = fallback;
+                notifyListeners();
+              case ReplyText(:final text):
+                apply(parser.add(text));
+            }
+          },
           onError: (Object e) {
             _sub?.cancel();
             finish(error: e.toString());

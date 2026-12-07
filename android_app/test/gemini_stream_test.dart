@@ -137,6 +137,158 @@ void main() {
     });
   });
 
+  group('model fallback', () {
+    final image = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+    const busy = {
+      'error': {
+        'code': 503,
+        'message': 'This model is currently experiencing high demand. Please try again later.',
+        'status': 'UNAVAILABLE',
+      },
+    };
+
+    /// Runs [streamWithFallback] against a fake server. [respond] maps a model
+    /// id to its response; [requested] collects the models actually called.
+    Future<List<ReplyStreamEvent>> runChain(
+      List<String> models,
+      Future<http.StreamedResponse> Function(String model) respond,
+      List<String> requested,
+    ) {
+      final mock = MockClient.streaming((req, _) {
+        final model = RegExp(r'models/([^:]+):').firstMatch(req.url.path)!.group(1)!;
+        requested.add(model);
+        return respond(model);
+      });
+      return streamWithFallback(
+        models: models,
+        clientFor: (m) => GeminiClient(apiKey: 'k', model: m, clientFactory: () => mock),
+        image: image,
+        mimeType: 'image/png',
+        history: const [],
+        question: 'q',
+      ).toList();
+    }
+
+    http.StreamedResponse jsonResponse(Object body, int status) =>
+        http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(body))), status);
+
+    http.StreamedResponse sseResponse(String body) =>
+        http.StreamedResponse(Stream.value(utf8.encode(body)), 200);
+
+    test('chain is chosen model first, then fallbacks without the chosen one', () {
+      expect(modelChain('gemini-3.8-flash', const ['a', 'gemini-3.8-flash', 'b']),
+          ['gemini-3.8-flash', 'a', 'b']);
+      expect(modelChain('x', const ['a', '', 'b']), ['x', 'a', 'b']);
+    });
+
+    test('a 503 on the first model retries on the next one', () async {
+      final requested = <String>[];
+      final events = await runChain(
+        ['m1', 'm2', 'm3'],
+        (m) async => m == 'm1'
+            ? jsonResponse(busy, 503)
+            : sseResponse(sseEvent('{"t":"text","v":"from $m"}\n')),
+        requested,
+      );
+      expect(requested, ['m1', 'm2']);
+      expect(events.map((e) => e.toString()), [
+        'ModelAttempt(m1, fallback: false)',
+        'ModelAttempt(m2, fallback: true)',
+        'ReplyText({"t":"text","v":"from m2"}\n)',
+      ]);
+    });
+
+    test('404, 429 and 500 also fall back; busy messages without a status too', () async {
+      for (final status in [404, 429, 500]) {
+        final requested = <String>[];
+        await runChain(
+          ['m1', 'm2'],
+          (m) async => m == 'm1'
+              ? jsonResponse({
+                  'error': {'message': 'nope'},
+                }, status)
+              : sseResponse(sseEvent('{"t":"text","v":"ok"}')),
+          requested,
+        );
+        expect(requested, ['m1', 'm2'], reason: 'status $status');
+      }
+      // An in-stream error payload before any text (no HTTP status).
+      final requested = <String>[];
+      await runChain(
+        ['m1', 'm2'],
+        (m) async => m == 'm1'
+            ? sseResponse('data: ${jsonEncode({
+                    'error': {'message': 'The model is overloaded.'},
+                  })}\n\n')
+            : sseResponse(sseEvent('{"t":"text","v":"ok"}')),
+        requested,
+      );
+      expect(requested, ['m1', 'm2']);
+    });
+
+    test('no retry once answer text has streamed', () async {
+      final requested = <String>[];
+      final events = <ReplyStreamEvent>[];
+      final mock = MockClient.streaming((req, _) async {
+        requested.add(RegExp(r'models/([^:]+):').firstMatch(req.url.path)!.group(1)!);
+        final partial = sseEvent('{"t":"text","v":"partial"}\n');
+        return sseResponse('${partial}data: ${jsonEncode(busy)}\n\n');
+      });
+      final stream = streamWithFallback(
+        models: const ['m1', 'm2'],
+        clientFor: (m) => GeminiClient(apiKey: 'k', model: m, clientFactory: () => mock),
+        image: image,
+        mimeType: 'image/png',
+        history: const [],
+        question: 'q',
+      );
+      await expectLater(
+        stream.forEach(events.add),
+        throwsA(isA<GeminiException>().having((e) => e.message, 'message', contains('high demand'))),
+      );
+      expect(requested, ['m1'], reason: 'must not switch models mid-answer');
+      expect(events.whereType<ReplyText>().single.text, contains('partial'));
+    });
+
+    test('other errors (e.g. a bad key) do not fall back', () async {
+      final requested = <String>[];
+      await expectLater(
+        runChain(
+          ['m1', 'm2'],
+          (_) async => jsonResponse({
+            'error': {'message': 'API key not valid.'},
+          }, 400),
+          requested,
+        ),
+        throwsA(isA<GeminiException>()),
+      );
+      expect(requested, ['m1']);
+    });
+
+    test('when every model is busy, the last error is reported', () async {
+      final requested = <String>[];
+      await expectLater(
+        runChain(['m1', 'm2'], (_) async => jsonResponse(busy, 503), requested),
+        throwsA(isA<GeminiException>().having((e) => e.statusCode, 'status', 503)),
+      );
+      expect(requested, ['m1', 'm2']);
+    });
+
+    test('history replays reply text only, never thoughtSignature', () {
+      final body = GeminiClient.buildRequestBody(
+        image: image,
+        mimeType: 'image/png',
+        history: const [HistoryTurn(question: 'q1', reply: 'r1')],
+        question: 'q2',
+      );
+      final modelParts = (body['contents'] as List)[1]['parts'] as List;
+      expect(modelParts, [
+        {'text': 'r1'},
+      ]);
+      expect(jsonEncode(body), isNot(contains('thoughtSignature')));
+    });
+  });
+
   test('sniffImageMime', () {
     expect(sniffImageMime(Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0])), 'image/png');
     expect(sniffImageMime(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])), 'image/jpeg');

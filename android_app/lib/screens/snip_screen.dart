@@ -419,8 +419,29 @@ class _TurnView extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary),
               ),
               const SizedBox(width: 10),
-              Text(turn.answer.isEmpty ? 'Looking at your screenshot…' : 'Writing…',
-                  style: TextStyle(color: cs.onSurfaceVariant)),
+              Flexible(
+                child: Text(
+                    turn.answer.isEmpty && turn.fellBack && turn.model != null
+                        ? 'Busy model, trying ${SettingsStore.labelFor(turn.model!)}…'
+                        : turn.answer.isEmpty
+                            ? 'Looking at your screenshot…'
+                            : 'Writing…',
+                    style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
+            ]),
+          ),
+        if (!turn.streaming && turn.error == null && turn.fellBack && turn.model != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              Icon(Icons.swap_horiz_rounded, size: 15, color: cs.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Answered by ${SettingsStore.labelFor(turn.model!)} (your chosen model was busy)',
+                  style: Theme.of(context).textTheme.bodySmall!.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
             ]),
           ),
         if (turn.error != null)

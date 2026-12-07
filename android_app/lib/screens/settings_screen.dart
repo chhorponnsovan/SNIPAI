@@ -131,13 +131,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final m in SettingsStore.suggestedModels)
+                  for (final m in SettingsStore.modelChoices)
                     ChoiceChip(
-                      label: Text(m),
-                      selected: _model.text.trim() == m,
-                      onSelected: (_) => setState(() => _model.text = m),
+                      label: Text(m.label),
+                      selected: _model.text.trim() == m.id,
+                      onSelected: (_) => setState(() => _model.text = m.id),
                     ),
                 ]),
+                const SizedBox(height: 6),
+                Text(
+                  'If the chosen model is busy or unavailable before it starts answering, '
+                  'SnipAI retries with ${SettingsStore.fallbackModels.join(', ')}.',
+                  style: text.bodySmall!.copyWith(color: cs.onSurfaceVariant),
+                ),
                 const SizedBox(height: 24),
                 Row(children: [
                   OutlinedButton.icon(

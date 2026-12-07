@@ -13,7 +13,10 @@ class HistoryTurn {
   const HistoryTurn({required this.question, required this.reply});
   final String question;
 
-  /// The model's raw NDJSON reply, exactly as received.
+  /// The model's raw NDJSON reply text, exactly as received. Only the text
+  /// is kept, never the raw parts, so model-specific fields such as
+  /// `thoughtSignature` are never replayed. The conversation can switch
+  /// models between turns (fallback), and another model would reject them.
   final String reply;
 }
 
@@ -182,6 +185,78 @@ class GeminiClient {
       _ => 'Gemini error $status.',
     };
     return apiMessage == null ? hint : '$hint\n$apiMessage';
+  }
+}
+
+/// What [streamWithFallback] emits: which model is answering, then text.
+sealed class ReplyStreamEvent {
+  const ReplyStreamEvent();
+}
+
+/// A model is about to be asked. [fallback] is true for every model after
+/// the user's chosen one.
+class ModelAttempt extends ReplyStreamEvent {
+  const ModelAttempt(this.model, {required this.fallback});
+  final String model;
+  final bool fallback;
+
+  @override
+  String toString() => 'ModelAttempt($model, fallback: $fallback)';
+}
+
+class ReplyText extends ReplyStreamEvent {
+  const ReplyText(this.text);
+  final String text;
+
+  @override
+  String toString() => 'ReplyText($text)';
+}
+
+/// The chosen model followed by the fallbacks, without duplicates.
+List<String> modelChain(String chosen, List<String> fallbacks) => [
+      chosen,
+      ...fallbacks.where((m) => m.isNotEmpty && m != chosen),
+    ];
+
+final _busyPattern = RegExp(r'high demand|overloaded|unavailable', caseSensitive: false);
+
+/// Whether a failed request should be retried on the next model: overloaded
+/// (503), rate-limited (429), server error (500) or unknown model (404), or
+/// an error message saying the model is busy. Same rule as the desktop app.
+bool shouldFallBack(Object error) {
+  if (error is! GeminiException) return false;
+  return const [404, 429, 500, 503].contains(error.statusCode) ||
+      _busyPattern.hasMatch(error.message);
+}
+
+/// Streams a reply from the first model in [models] that answers.
+///
+/// If a model fails with a [shouldFallBack] error before any answer text has
+/// streamed, the next model is tried. Once text has streamed, errors are
+/// rethrown (switching models mid-answer would mix two replies).
+Stream<ReplyStreamEvent> streamWithFallback({
+  required List<String> models,
+  required GeminiClient Function(String model) clientFor,
+  required Uint8List image,
+  required String mimeType,
+  required List<HistoryTurn> history,
+  required String question,
+}) async* {
+  if (models.isEmpty) throw ArgumentError('no models');
+  for (var i = 0; i < models.length; i++) {
+    final model = models[i];
+    yield ModelAttempt(model, fallback: i > 0);
+    var streamed = false;
+    try {
+      await for (final text in clientFor(model).streamReply(
+          image: image, mimeType: mimeType, history: history, question: question)) {
+        streamed = true;
+        yield ReplyText(text);
+      }
+      return;
+    } catch (e) {
+      if (streamed || i == models.length - 1 || !shouldFallBack(e)) rethrow;
+    }
   }
 }
 
