@@ -31,7 +31,7 @@ The key is stored with `flutter_secure_storage` (Android Keystore-backed encrypt
 
 ## Build locally
 
-You need Flutter (stable), JDK 17, and the Android SDK (platform-tools, `platforms;android-36`, `build-tools;36.1.0`). The NDK is fetched automatically on the first build if it's missing.
+You need Flutter (stable), JDK 17, and the Android SDK (platform-tools, `platforms;android-37.0` (compileSdk 37 is required by `receive_sharing_intent`), `build-tools;36.1.0`). The NDK is fetched automatically on the first build if it's missing.
 
 ### Windows setup (what this repo was built with)
 
@@ -46,12 +46,12 @@ On the dev PC, the tools live in `D:\dev`:
 Install the SDK packages and tell Flutter where everything is:
 
 ```powershell
-D:\dev\android-sdk\cmdline-tools\latest\bin\android.exe sdk --sdk=D:\dev\android-sdk install platform-tools platforms/android-36 build-tools/36.1.0 ndk/28.2.13676358
+D:\dev\android-sdk\cmdline-tools\latest\bin\android.exe sdk --sdk=D:\dev\android-sdk install platform-tools platforms/android-37.0 build-tools/36.1.0 ndk/28.2.13676358
 D:\dev\flutter\bin\flutter.bat config --android-sdk D:\dev\android-sdk --jdk-dir D:\dev\jdk-17
 D:\dev\flutter\bin\flutter.bat doctor
 ```
 
-(Older command-line tools use `sdkmanager "platform-tools" "platforms;android-36" ...` and `flutter doctor --android-licenses` instead.)
+(Older command-line tools use `sdkmanager "platform-tools" "platforms;android-37.0" ...` and `flutter doctor --android-licenses` instead.)
 
 To run `flutter` from any shell, add `D:\dev\flutter\bin` to your user `PATH`. Optionally set `ANDROID_HOME=D:\dev\android-sdk` too.
 
@@ -102,3 +102,9 @@ To sign properly:
 | `lib/ui/export.dart` | Full-resolution render, share and save to the gallery |
 | `lib/screens/` | Home, Snip (main) and Settings screens |
 | `test/` | Parser, SSE/client and coordinate-mapping tests |
+
+## Troubleshooting
+
+- **`Could not close incremental caches ...` (Windows):** this happens when the pub cache (C:) and the project (here D:) are on different drives. `android/gradle.properties` sets `kotlin.incremental=false` to avoid it.
+- **`requires ... compile against version 37`:** `compileSdk` is pinned to 37 in `android/app/build.gradle.kts`. Install `platforms/android-37.0`.
+- **Gradle download stalls on the first build:** download `gradle-<version>-all.zip` from services.gradle.org yourself (check its `.sha256`) and put it in `%USERPROFILE%\.gradle\wrapper\dists\gradle-<version>-all\<hash>\`.
