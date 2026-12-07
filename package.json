@@ -1,0 +1,23 @@
+{
+  "name": "snipai",
+  "version": "0.1.0",
+  "description": "Snip a region of the screen and ask AI about it, with answers drawn over the snip.",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "postinstall": "node node_modules/electron/install.js"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^40.9.3",
+    "typescript": "^5.9.3"
+  },
+  "productName": "SnipAI",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "node-screenshots": "^0.2.8"
+  }
+}
