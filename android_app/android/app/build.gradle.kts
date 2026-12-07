@@ -30,6 +30,13 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // lintVitalRelease crashes inside lint itself (NoSuchMethodError in its
+        // JavaDoc parser) while scanning plugin sources with AGP 9.3. Lint isn't
+        // useful for this Flutter app's tiny Kotlin shell, so skip it on release.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
