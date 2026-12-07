@@ -40,9 +40,26 @@ contextBridge.exposeInMainWorld('snip', {
   selectionStarted() {
     ipcRenderer.send('overlay:selection-start');
   },
-  /** Copy or save the selection. Rect is in CSS pixels relative to this overlay window. */
-  action(action: 'copy' | 'save', rect: SelectionRect) {
-    ipcRenderer.send('overlay:action', { action, rect });
+  /**
+   * Copy or save the selection. Rect is in CSS pixels relative to this overlay window.
+   * withInk: capture the window itself so the AI drawings are included.
+   */
+  action(action: 'copy' | 'save', rect: SelectionRect, withInk = false) {
+    ipcRenderer.send('overlay:action', { action, rect, withInk });
+  },
+  ai: {
+    state: (): Promise<{ hasKey: boolean; model: string }> => ipcRenderer.invoke('ai:state'),
+    setKey: (key: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ai:set-key', key),
+    openKeyPage: () => ipcRenderer.send('ai:open-key-page'),
+    ask: (question: string, rect: SelectionRect) => ipcRenderer.send('ai:ask', { question, rect }),
+    stop: () => ipcRenderer.send('ai:stop'),
+    reset: () => ipcRenderer.send('ai:reset'),
+    onEvent(cb: (m: { requestId: number; ev: unknown }) => void) {
+      ipcRenderer.on('ai:event', (_e, m) => cb(m));
+    },
+    onDone(cb: (m: unknown) => void) {
+      ipcRenderer.on('ai:done', (_e, m) => cb(m));
+    },
   },
   cancel() {
     ipcRenderer.send('overlay:cancel');

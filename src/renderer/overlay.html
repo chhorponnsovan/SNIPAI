@@ -10,6 +10,10 @@
   <canvas id="shot"></canvas>
   <canvas id="dim"></canvas>
 
+  <!-- AI drawings over the snip. -->
+  <svg id="ink" class="ink"></svg>
+  <div id="ink-labels" class="ink-labels"></div>
+
   <!-- Selection frame: drag inside to move, drag a handle to resize. -->
   <div id="selection" class="selection" hidden>
     <div class="handle" data-h="nw"></div><div class="handle" data-h="n"></div><div class="handle" data-h="ne"></div>
@@ -56,13 +60,48 @@
     </button>
   </div>
 
-  <!-- Placeholder until the Gemini panel lands in phase 3. -->
-  <div id="ai-panel" class="bar ai-panel" hidden>
-    <div class="ai-title">
-      <svg viewBox="0 0 20 20"><path class="fill" d="M10 2.5c.5 3.9 1.6 5 5.5 5.5v.5c-3.9.5-5 1.6-5.5 5.5h-.5c-.5-3.9-1.6-5-5.5-5.5V8c3.9-.5 5-1.6 5.5-5.5z"/></svg>
-      Ask AI
+  <!-- Ask AI: key setup, quick prompts, conversation, question box. -->
+  <div id="ai-panel" class="bar ai-panel" role="dialog" aria-label="Ask AI" hidden>
+    <header class="ai-head">
+      <svg viewBox="0 0 20 20" class="sparkle"><path class="fill" d="M10 2.5c.5 3.9 1.6 5 5.5 5.5v.5c-3.9.5-5 1.6-5.5 5.5h-.5c-.5-3.9-1.6-5-5.5-5.5V8c3.9-.5 5-1.6 5.5-5.5z"/></svg>
+      <span class="ai-name">Ask AI</span>
+      <span id="ai-model" class="ai-model"></span>
+      <span class="grow"></span>
+      <button id="ai-ink-toggle" class="icon-btn" title="Show or hide drawings (D)" aria-pressed="true">
+        <svg viewBox="0 0 20 20"><path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/></svg>
+      </button>
+      <button id="ai-close" class="icon-btn" title="Hide panel (Esc)">
+        <svg viewBox="0 0 20 20"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>
+      </button>
+    </header>
+
+    <section id="ai-setup" class="ai-setup" hidden>
+      <p>SnipAI answers with Google Gemini. Paste your Gemini API key. It's checked, then stored encrypted on this PC.</p>
+      <button id="ai-get-key" class="link" type="button">Get a free key from Google AI Studio ↗</button>
+      <form id="ai-key-form" class="key-form">
+        <input id="ai-key" type="password" placeholder="Paste your Gemini API key" autocomplete="off" spellcheck="false" />
+        <button class="btn primary" type="submit">Save</button>
+      </form>
+      <p id="ai-key-error" class="error" hidden></p>
+    </section>
+
+    <div id="ai-thread" class="ai-thread" aria-live="polite"></div>
+
+    <div id="ai-chips" class="ai-chips">
+      <button class="chip" data-q="explain">Explain</button>
+      <button class="chip" data-q="wrong">What's wrong?</button>
+      <button class="chip" data-q="solve">Solve</button>
+      <button class="chip" data-q="translate">Translate</button>
+      <button class="chip" data-q="summarize">Summarize</button>
     </div>
-    <p>Coming in the next update: ask Gemini about this snip, and it will answer and draw right on top of it.</p>
+
+    <form id="ai-form" class="ai-input">
+      <textarea id="ai-q" rows="1" placeholder="Ask about this snip…" spellcheck="true"></textarea>
+      <button id="ai-send" class="send" type="submit" title="Send (Enter)">
+        <svg viewBox="0 0 20 20" class="i-send"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9"/></svg>
+        <svg viewBox="0 0 20 20" class="i-stop"><rect class="fill" x="6" y="6" width="8" height="8" rx="1.5"/></svg>
+      </button>
+    </form>
   </div>
 
   <div id="hint" class="hint">Drag to snip · <kbd>Esc</kbd> to cancel</div>

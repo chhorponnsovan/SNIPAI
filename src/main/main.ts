@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { loadConfig, getConfigPath, Config } from './config';
 import { createTrayIcon } from './icon';
 import { OverlayManager, SnipResult } from './overlay';
+import { AiService, forgetKey } from './ai';
 import { runSelfTest } from './selftest';
 
 // One SnipAI at a time; a second launch just starts a snip in the first one.
@@ -34,6 +35,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     config = loadConfig();
     overlays = new OverlayManager(handleSnip);
+    const ai = new AiService(() => config, (sender, rect) => overlays!.crop(sender, rect));
+    overlays.onClose = (id) => ai.reset(id);
     createTray();
     if (process.env.SNIPAI_SELFTEST) {
       // Developer check only; doesn't register the hotkey.
@@ -112,6 +115,13 @@ if (!app.requestSingleInstanceLock()) {
         {
           label: 'Open config file',
           click: () => shell.openPath(getConfigPath()),
+        },
+        {
+          label: 'Forget Gemini API key',
+          click: () => {
+            forgetKey();
+            notify('Gemini key removed', 'SnipAI will ask for a key the next time you use Ask AI.');
+          },
         },
         {
           label: 'Reload config',

@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, screen, Display, NativeImage, IpcMainEvent } from 'electron';
+import { BrowserWindow, ipcMain, screen, Display, NativeImage, IpcMainEvent, WebContents } from 'electron';
 import { join } from 'node:path';
 import { captureAllDisplays, cropCapture, DisplayCapture, listWindows, WindowRect } from './capture';
 
@@ -39,6 +39,8 @@ export class OverlayManager {
   /** How long the last open() took, for the self-test. */
   timings: Record<string, number> = {};
   private onSnip: (r: SnipResult) => void;
+  /** Called with each overlay's webContents id when the snip closes. */
+  onClose: (webContentsId: number) => void = () => {};
 
   constructor(onSnip: (r: SnipResult) => void) {
     this.onSnip = onSnip;
@@ -55,7 +57,9 @@ export class OverlayManager {
 
     ipcMain.on('overlay:selection-start', (e) => this.broadcastExcept(e.sender.id, 'overlay:clear-selection'));
     ipcMain.on('overlay:cancel', () => this.close());
-    ipcMain.on('overlay:action', (e, msg: { action: SnipAction; rect: Rect }) => this.handleAction(e, msg));
+    ipcMain.on('overlay:action', (e, msg: { action: SnipAction; rect: Rect; withInk?: boolean }) =>
+      this.handleAction(e, msg).catch((err) => console.error('Snip action failed:', err)),
+    );
   }
 
   get isActive(): boolean {
@@ -173,6 +177,7 @@ export class OverlayManager {
       entry.win.hide();
       entry.win.webContents.send('overlay:reset');
       entry.capture = undefined;
+      this.onClose(entry.win.webContents.id);
     }
   }
 
@@ -182,28 +187,62 @@ export class OverlayManager {
     }
   }
 
-  private handleAction(e: IpcMainEvent, { action, rect }: { action: SnipAction; rect: Rect }): void {
-    const entry = [...this.overlays.values()].find((o) => o.win.webContents.id === e.sender.id);
-    const cap = entry?.capture;
-    if (!entry || !cap) return this.close();
+  /** The snip image for a CSS-pixel rect in the given overlay, or null if it's gone. */
+  crop(sender: WebContents, rect: Rect): NativeImage | null {
+    const entry = [...this.overlays.values()].find((o) => o.win.webContents.id === sender.id);
+    if (!entry?.capture) return null;
+    return cropCapture(entry.capture, this.toPhysical(entry, rect));
+  }
 
-    // Map CSS pixels in the window to physical pixels in the screenshot.
-    const img = { width: cap.width, height: cap.height };
-    const sx = img.width / entry.display.bounds.width;
-    const sy = img.height / entry.display.bounds.height;
+  private toPhysical(entry: OverlayEntry, rect: Rect): Rect {
+    const cap = entry.capture!;
+    const sx = cap.width / entry.display.bounds.width;
+    const sy = cap.height / entry.display.bounds.height;
     const px = {
       x: Math.max(0, Math.round(rect.x * sx)),
       y: Math.max(0, Math.round(rect.y * sy)),
       width: Math.round(rect.width * sx),
       height: Math.round(rect.height * sy),
     };
-    px.width = Math.max(1, Math.min(px.width, img.width - px.x));
-    px.height = Math.max(1, Math.min(px.height, img.height - px.y));
+    px.width = Math.max(1, Math.min(px.width, cap.width - px.x));
+    px.height = Math.max(1, Math.min(px.height, cap.height - px.y));
+    return px;
+  }
 
+  private async handleAction(
+    e: IpcMainEvent,
+    { action, rect, withInk }: { action: SnipAction; rect: Rect; withInk?: boolean },
+  ): Promise<void> {
+    const entry = [...this.overlays.values()].find((o) => o.win.webContents.id === e.sender.id);
+    const cap = entry?.capture;
+    if (!entry || !cap) return this.close();
+
+    if (withInk) {
+      // The page has hidden its UI so only the snip and the AI drawings show:
+      // capture that part of the window itself, at full device resolution.
+      const r = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+      const image = await entry.win.webContents.capturePage(r);
+      const display = entry.display;
+      this.close();
+      this.onSnip({ action, image, display, rect: this.toPhysicalFrom(cap, display, rect) });
+      return;
+    }
+
+    const px = this.toPhysical(entry, rect);
     const cropped = cropCapture(cap, px);
     const display = entry.display;
     this.close();
     this.onSnip({ action, image: cropped, display, rect: px });
+  }
+
+  private toPhysicalFrom(cap: DisplayCapture, display: Display, rect: Rect): Rect {
+    const sx = cap.width / display.bounds.width;
+    return {
+      x: Math.round(rect.x * sx),
+      y: Math.round(rect.y * sx),
+      width: Math.round(rect.width * sx),
+      height: Math.round(rect.height * sx),
+    };
   }
 
   destroy(): void {

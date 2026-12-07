@@ -1,5 +1,8 @@
 // Snip overlay for one display: frozen screenshot, region/window/full-screen
-// selection, move and resize handles, and the action toolbar.
+// selection, move and resize handles, the action toolbar, and Ask AI.
+
+import { AiPanel } from './aipanel.js';
+import { Ink } from './ink.js';
 
 type Mode = 'rect' | 'window' | 'full';
 type Phase = 'idle' | 'drawing' | 'editing';
@@ -19,9 +22,9 @@ const ctx = canvas.getContext('2d')!;
 const selEl = $<HTMLDivElement>('selection');
 const sizeLabel = $<HTMLDivElement>('size');
 const toolbar = $<HTMLDivElement>('toolbar');
-const aiPanel = $<HTMLDivElement>('ai-panel');
 const hint = $<HTMLDivElement>('hint');
 const aiButton = toolbar.querySelector<HTMLButtonElement>('[data-cmd="ai"]')!;
+const ink = new Ink(document.getElementById('ink') as unknown as SVGSVGElement, $<HTMLDivElement>('ink-labels'));
 
 const DIM = 'rgba(0, 0, 0, 0.45)';
 const MIN_SIZE = 4; // smaller drags count as a stray click
@@ -34,6 +37,17 @@ let drag: DragOp | null = null;
 let windows: SnipRect[] = [];
 let hoverWin: SnipRect | null = null;
 let scale = 1; // physical pixels per CSS pixel
+let locked = false; // selection fixed while the AI talks about it
+let exporting = false;
+
+const panel = new AiPanel(ink, {
+  selection: () => sel,
+  onConversation(active) {
+    locked = active;
+    document.body.classList.toggle('locked', active);
+  },
+  relayout: () => placeToolbar(),
+});
 
 // ---------- geometry ----------
 
@@ -93,6 +107,7 @@ function render(): void {
   const hole = sel ?? (phase === 'idle' && mode === 'window' ? hoverWin : null);
   if (hole && hole.width > 0 && hole.height > 0) {
     ctx.clearRect(hole.x, hole.y, hole.width, hole.height);
+    if (exporting) return;
     ctx.lineWidth = sel ? 1 : 2;
     ctx.strokeStyle = sel ? '#ffffff' : getComputedStyle(document.documentElement).getPropertyValue('--accent');
     const inset = ctx.lineWidth / 2;
@@ -130,10 +145,8 @@ function updateSizeLabel(): void {
 function placeToolbar(): void {
   const show = phase === 'editing' && sel !== null;
   toolbar.hidden = !show;
-  if (!show) {
-    aiPanel.hidden = true;
-    return;
-  }
+  aiButton.setAttribute('aria-expanded', String(panel.isOpen));
+  if (!show) return;
   const r = sel!;
   const tw = toolbar.offsetWidth, th = toolbar.offsetHeight;
   let top = r.y + r.height + GAP;
@@ -143,21 +156,25 @@ function placeToolbar(): void {
   const left = clamp(r.x + r.width / 2 - tw / 2, 4, W() - tw - 4);
   toolbar.style.left = `${left}px`;
   toolbar.style.top = `${top}px`;
+  if (panel.isOpen) placePanel(r);
+}
 
-  if (!aiPanel.hidden) {
-    const pw = aiPanel.offsetWidth, ph = aiPanel.offsetHeight;
-    const below = top + th + GAP;
-    const pTop = below + ph <= H() - 4 ? below : top - ph - GAP;
-    aiPanel.style.left = `${clamp(left, 4, W() - pw - 4)}px`;
-    aiPanel.style.top = `${clamp(pTop, 4, H() - ph - 4)}px`;
-  }
+/** Beside the selection (right, then left), else over the side with the most room. */
+function placePanel(r: SnipRect): void {
+  const el = panel.el;
+  const pw = el.offsetWidth, ph = el.offsetHeight;
+  let left: number;
+  if (r.x + r.width + GAP + pw <= W() - 8) left = r.x + r.width + GAP;
+  else if (r.x - GAP - pw >= 8) left = r.x - GAP - pw;
+  else left = r.x + r.width / 2 > W() / 2 ? 8 : W() - pw - 8;
+  el.style.left = `${clamp(left, 8, W() - pw - 8)}px`;
+  el.style.top = `${clamp(r.y, 8, H() - ph - 8)}px`;
 }
 
 function setPhase(p: Phase): void {
   phase = p;
   document.body.classList.toggle('drawing', p === 'drawing');
   document.body.classList.toggle('editing', p === 'editing');
-  if (p !== 'editing') setAiOpen(false);
   render();
 }
 
@@ -180,6 +197,7 @@ function setMode(m: Mode): void {
 
 /** Make `r` the finished selection and show the toolbar. */
 function select(r: SnipRect): void {
+  if (panel.hasConversation) panel.reset(); // a new snip starts a new conversation
   window.snip.selectionStarted(); // other displays drop their selections
   sel = r;
   setPhase('editing');
@@ -187,16 +205,28 @@ function select(r: SnipRect): void {
 }
 
 function clearSelection(): void {
+  panel.reset();
   drag = null;
   sel = null;
   hoverWin = null;
   setPhase('idle');
 }
 
-function setAiOpen(open: boolean): void {
-  aiPanel.hidden = !open;
-  aiButton.setAttribute('aria-expanded', String(open));
-  if (open) placeToolbar();
+/** Hide the UI so a window capture shows only the snip and the AI drawings. */
+async function exportWithInk(action: 'copy' | 'save'): Promise<void> {
+  if (!sel) return;
+  exporting = true;
+  ink.focus(null);
+  document.body.classList.add('exporting');
+  render();
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  window.snip.action(action, sel, true);
+  // The overlay closes after the capture; restore in case it doesn't.
+  setTimeout(() => {
+    exporting = false;
+    document.body.classList.remove('exporting');
+    render();
+  }, 1000);
 }
 
 // ---------- commands ----------
@@ -204,9 +234,17 @@ function setAiOpen(open: boolean): void {
 function run(cmd: string | undefined): void {
   switch (cmd) {
     case 'cancel': window.snip.cancel(); break;
-    case 'copy': if (sel) window.snip.action('copy', sel); break;
-    case 'save': if (sel) window.snip.action('save', sel); break;
-    case 'ai': if (sel) setAiOpen(aiPanel.hidden); break;
+    case 'copy':
+    case 'save':
+      if (!sel) break;
+      if (ink.size && ink.isVisible) void exportWithInk(cmd);
+      else window.snip.action(cmd, sel);
+      break;
+    case 'ai':
+      if (!sel) break;
+      if (panel.isOpen) panel.close();
+      else void panel.open();
+      break;
   }
 }
 
@@ -240,12 +278,18 @@ window.addEventListener('pointerdown', (e) => {
     } else if (contains(sel, p)) {
       drag = { kind: 'move', start: p, orig: { ...sel } };
     }
+    if (locked && !handle && contains(sel, p)) return; // fixed while the AI talks about it
     if (drag) {
-      canvas.setPointerCapture(e.pointerId);
-      setAiOpen(false);
-      return;
+      if (locked) {
+        drag = null;
+      } else {
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
     }
   }
+  // Anything below starts a new snip, which ends the current conversation.
+  if (locked || panel.hasConversation) panel.reset();
 
   if (mode === 'window') {
     const w = windowAt(p);
@@ -306,15 +350,21 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   if (e.key === 'Escape') {
-    if (!aiPanel.hidden) setAiOpen(false);
-    else window.snip.cancel();
+    if (panel.busy) panel.stop();
+    else if (panel.isOpen) {
+      panel.close();
+      toolbar.querySelector<HTMLButtonElement>('[data-cmd="ai"]')?.focus({ preventScroll: true });
+    } else window.snip.cancel();
     return;
   }
+  // Typing in the AI panel: leave the keys to the text field.
+  const t = e.target as HTMLElement;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
   if (e.ctrlKey && key === 'c') return run('copy');
   if (e.ctrlKey && key === 's') { e.preventDefault(); return run('save'); }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
 
-  if (phase === 'editing' && sel && e.key.startsWith('Arrow')) {
+  if (phase === 'editing' && sel && !locked && e.key.startsWith('Arrow')) {
     // Arrows nudge the selection; Shift moves 10 px.
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
@@ -331,7 +381,12 @@ window.addEventListener('keydown', (e) => {
     if (!(document.activeElement instanceof HTMLButtonElement)) run('copy');
     return;
   }
-  if (key === 'a' && phase === 'editing') return run('ai');
+  if (key === 'a' && phase === 'editing') {
+    e.preventDefault(); // don't type the "a" into the question box that opens
+    return run('ai');
+  }
+  if (key === 'd' && ink.size) return panel.toggleInk();
+  if (locked) return; // switching modes would start a new snip
   if (key === 'r') setMode('rect');
   if (key === 'w') setMode('window');
   if (key === 'f') setMode('full');
@@ -372,6 +427,8 @@ window.snip.onShow(({ rgba, width, height, windows: wins, hasCursor }) => {
 window.snip.onClearSelection(clearSelection);
 
 window.snip.onReset(() => {
+  exporting = false;
+  document.body.classList.remove('exporting');
   clearSelection();
   document.body.classList.remove('ready');
   // Drop the pixels so a stale screenshot is never shown or kept in memory.
