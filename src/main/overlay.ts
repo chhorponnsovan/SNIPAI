@@ -1,8 +1,18 @@
 import { BrowserWindow, ipcMain, screen, Display, NativeImage, IpcMainEvent } from 'electron';
 import { join } from 'node:path';
-import { captureAllDisplays, cropCapture, DisplayCapture } from './capture';
+import { captureAllDisplays, cropCapture, DisplayCapture, listWindows, WindowRect } from './capture';
+
+export type SnipAction = 'copy' | 'save';
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface SnipResult {
+  action: SnipAction;
   image: NativeImage;
   display: Display;
   /** Selection in physical pixels of that display. */
@@ -45,7 +55,7 @@ export class OverlayManager {
 
     ipcMain.on('overlay:selection-start', (e) => this.broadcastExcept(e.sender.id, 'overlay:clear-selection'));
     ipcMain.on('overlay:cancel', () => this.close());
-    ipcMain.on('overlay:selected', (e, rect) => this.handleSelected(e, rect));
+    ipcMain.on('overlay:action', (e, msg: { action: SnipAction; rect: Rect }) => this.handleAction(e, msg));
   }
 
   get isActive(): boolean {
@@ -108,6 +118,8 @@ export class OverlayManager {
     this.active = true;
 
     const t0 = Date.now();
+    // List windows in the same instant as the capture so they match the frozen image.
+    const windows = listWindows();
     const captures = await captureAllDisplays();
     this.timings = { captureMs: Date.now() - t0 };
     const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -139,6 +151,8 @@ export class OverlayManager {
           width: cap.width,
           height: cap.height,
           displayId: display.id,
+          windows: windowsOnDisplay(windows, display),
+          hasCursor: display.id === cursorDisplay.id,
         });
       });
     });
@@ -168,7 +182,7 @@ export class OverlayManager {
     }
   }
 
-  private handleSelected(e: IpcMainEvent, rect: { x: number; y: number; width: number; height: number }): void {
+  private handleAction(e: IpcMainEvent, { action, rect }: { action: SnipAction; rect: Rect }): void {
     const entry = [...this.overlays.values()].find((o) => o.win.webContents.id === e.sender.id);
     const cap = entry?.capture;
     if (!entry || !cap) return this.close();
@@ -189,11 +203,29 @@ export class OverlayManager {
     const cropped = cropCapture(cap, px);
     const display = entry.display;
     this.close();
-    this.onSnip({ image: cropped, display, rect: px });
+    this.onSnip({ action, image: cropped, display, rect: px });
   }
 
   destroy(): void {
     for (const { win } of this.overlays.values()) win.destroy();
     this.overlays.clear();
   }
+}
+
+/**
+ * Windows that overlap a display, as rects relative to that display's top-left
+ * corner and clipped to it, topmost first.
+ */
+function windowsOnDisplay(windows: WindowRect[], display: Display): Rect[] {
+  const d = display.bounds;
+  const out: Rect[] = [];
+  for (const w of windows) {
+    const x1 = Math.max(w.bounds.x, d.x);
+    const y1 = Math.max(w.bounds.y, d.y);
+    const x2 = Math.min(w.bounds.x + w.bounds.width, d.x + d.width);
+    const y2 = Math.min(w.bounds.y + w.bounds.height, d.y + d.height);
+    if (x2 - x1 < 8 || y2 - y1 < 8) continue;
+    out.push({ x: x1 - d.x, y: y1 - d.y, width: x2 - x1, height: y2 - y1 });
+  }
+  return out;
 }

@@ -11,6 +11,10 @@ interface ShowPayload {
   width: number;
   height: number;
   displayId: number;
+  /** Window rects on this display (CSS px, topmost first) for Window mode. */
+  windows: SelectionRect[];
+  /** True on the display under the mouse, which shows the mode bar. */
+  hasCursor: boolean;
 }
 
 interface SelectionRect {
@@ -36,9 +40,9 @@ contextBridge.exposeInMainWorld('snip', {
   selectionStarted() {
     ipcRenderer.send('overlay:selection-start');
   },
-  /** Rect is in CSS pixels relative to this overlay window. */
-  selected(rect: SelectionRect) {
-    ipcRenderer.send('overlay:selected', rect);
+  /** Copy or save the selection. Rect is in CSS pixels relative to this overlay window. */
+  action(action: 'copy' | 'save', rect: SelectionRect) {
+    ipcRenderer.send('overlay:action', { action, rect });
   },
   cancel() {
     ipcRenderer.send('overlay:cancel');

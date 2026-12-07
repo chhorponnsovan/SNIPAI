@@ -9,7 +9,62 @@
 <body>
   <canvas id="shot"></canvas>
   <canvas id="dim"></canvas>
+
+  <!-- Selection frame: drag inside to move, drag a handle to resize. -->
+  <div id="selection" class="selection" hidden>
+    <div class="handle" data-h="nw"></div><div class="handle" data-h="n"></div><div class="handle" data-h="ne"></div>
+    <div class="handle" data-h="e"></div><div class="handle" data-h="se"></div><div class="handle" data-h="s"></div>
+    <div class="handle" data-h="sw"></div><div class="handle" data-h="w"></div>
+  </div>
   <div id="size" class="size-label" hidden></div>
+
+  <!-- Snip mode bar, top centre (like the Windows snipping bar). -->
+  <div id="modebar" class="bar modebar" role="toolbar" aria-label="Snip mode">
+    <div class="segmented">
+      <button class="btn mode" data-mode="rect" title="Rectangle snip (R)" aria-pressed="true">
+        <svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2" stroke-dasharray="3 2"/></svg>
+      </button>
+      <button class="btn mode" data-mode="window" title="Window snip (W)" aria-pressed="false">
+        <svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15"/></svg>
+      </button>
+      <button class="btn mode" data-mode="full" title="Full screen snip (F)" aria-pressed="false">
+        <svg viewBox="0 0 20 20"><rect x="2.5" y="3" width="15" height="10.5" rx="1.5"/><path d="M7 17h6M10 13.5V17"/></svg>
+      </button>
+    </div>
+    <div class="sep"></div>
+    <button class="btn" data-cmd="cancel" title="Close (Esc)">
+      <svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg>
+    </button>
+  </div>
+
+  <!-- Actions for a finished selection. -->
+  <div id="toolbar" class="bar toolbar" role="toolbar" aria-label="Snip actions" hidden>
+    <button class="btn ai" data-cmd="ai" title="Ask AI about this snip (A)">
+      <svg viewBox="0 0 20 20"><path class="fill" d="M10 2.5c.5 3.9 1.6 5 5.5 5.5v.5c-3.9.5-5 1.6-5.5 5.5h-.5c-.5-3.9-1.6-5-5.5-5.5V8c3.9-.5 5-1.6 5.5-5.5z"/><path class="fill" d="M15.5 12.5c.2 1.6.7 2.1 2.3 2.3v.3c-1.6.2-2.1.7-2.3 2.3h-.3c-.2-1.6-.7-2.1-2.3-2.3v-.3c1.6-.2 2.1-.7 2.3-2.3z"/></svg>
+      <span>Ask AI</span>
+    </button>
+    <div class="sep"></div>
+    <button class="btn" data-cmd="copy" title="Copy (Ctrl+C)">
+      <svg viewBox="0 0 20 20"><rect x="7" y="6.5" width="9.5" height="11" rx="2"/><path d="M13 6.5V5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2H7"/></svg>
+    </button>
+    <button class="btn" data-cmd="save" title="Save as… (Ctrl+S)">
+      <svg viewBox="0 0 20 20"><path d="M10 3v9.5M6 8.5l4 4 4-4"/><path d="M3.5 13.5v1.5a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1.5"/></svg>
+    </button>
+    <div class="sep"></div>
+    <button class="btn" data-cmd="cancel" title="Close (Esc)">
+      <svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg>
+    </button>
+  </div>
+
+  <!-- Placeholder until the Gemini panel lands in phase 3. -->
+  <div id="ai-panel" class="bar ai-panel" hidden>
+    <div class="ai-title">
+      <svg viewBox="0 0 20 20"><path class="fill" d="M10 2.5c.5 3.9 1.6 5 5.5 5.5v.5c-3.9.5-5 1.6-5.5 5.5h-.5c-.5-3.9-1.6-5-5.5-5.5V8c3.9-.5 5-1.6 5.5-5.5z"/></svg>
+      Ask AI
+    </div>
+    <p>Coming in the next update: ask Gemini about this snip, and it will answer and draw right on top of it.</p>
+  </div>
+
   <div id="hint" class="hint">Drag to snip · <kbd>Esc</kbd> to cancel</div>
   <script type="module" src="overlay.js"></script>
 </body>

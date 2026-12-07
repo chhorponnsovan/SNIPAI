@@ -4,6 +4,9 @@ interface SnipShowPayload {
   width: number;
   height: number;
   displayId: number;
+  /** Window rects on this display (CSS px, topmost first) for Window mode. */
+  windows: SnipRect[];
+  hasCursor: boolean;
 }
 
 interface SnipRect {
@@ -20,7 +23,7 @@ interface Window {
     onReset(cb: () => void): void;
     ready(): void;
     selectionStarted(): void;
-    selected(rect: SnipRect): void;
+    action(action: 'copy' | 'save', rect: SnipRect): void;
     cancel(): void;
   };
 }

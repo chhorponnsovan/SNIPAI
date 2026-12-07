@@ -1,4 +1,7 @@
-import { app, clipboard, globalShortcut, Menu, Notification, shell, Tray } from 'electron';
+import { app, clipboard, dialog, globalShortcut, Menu, Notification, shell, Tray } from 'electron';
+import { mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { loadConfig, getConfigPath, Config } from './config';
 import { createTrayIcon } from './icon';
 import { OverlayManager, SnipResult } from './overlay';
@@ -60,12 +63,38 @@ if (!app.requestSingleInstanceLock()) {
     updateTray(ok);
   }
 
-  // Phase 1: the snip goes to the clipboard. Phase 2 replaces this with the
-  // snip toolbar (copy / save / AI) shown next to the selection.
-  function handleSnip(result: SnipResult): void {
-    clipboard.writeImage(result.image);
-    const { width, height } = result.rect;
-    notify('Snip copied', `${width} × ${height} px copied to the clipboard.`);
+  async function handleSnip(result: SnipResult): Promise<void> {
+    if (result.action === 'copy') {
+      clipboard.writeImage(result.image);
+      return;
+    }
+    if (result.action === 'save') await saveSnip(result);
+  }
+
+  async function saveSnip(result: SnipResult): Promise<void> {
+    const dir = join(app.getPath('pictures'), 'Screenshots');
+    mkdirSync(dir, { recursive: true });
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Save snip',
+      defaultPath: join(dir, `SnipAI ${timestamp()}.png`),
+      filters: [
+        { name: 'PNG image', extensions: ['png'] },
+        { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+      ],
+    });
+    if (canceled || !filePath) return;
+    const isJpeg = /\.jpe?g$/i.test(filePath);
+    try {
+      await writeFile(filePath, isJpeg ? result.image.toJPEG(92) : result.image.toPNG());
+    } catch (err) {
+      notify('Could not save snip', String((err as Error).message ?? err));
+    }
+  }
+
+  function timestamp(): string {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   }
 
   function createTray(): void {

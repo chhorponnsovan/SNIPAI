@@ -106,3 +106,44 @@ export function cropCapture(
   swapRedBlue(out); // NativeImage bitmaps are BGRA on Windows
   return nativeImage.createFromBitmap(out, { width: rect.width, height: rect.height });
 }
+
+export interface WindowRect {
+  title: string;
+  app: string;
+  /** Window bounds in DIPs, in Electron's screen coordinate space. */
+  bounds: { x: number; y: number; width: number; height: number };
+}
+
+interface NativeWindow {
+  title(): string;
+  appName(): string;
+  pid(): number;
+  x(): number;
+  y(): number;
+  width(): number;
+  height(): number;
+  z(): number;
+  isMinimized(): boolean;
+}
+
+/**
+ * Visible top-level windows, topmost first, for the "Window" snip mode.
+ * Returns an empty list if the native library isn't available.
+ */
+export function listWindows(): WindowRect[] {
+  const lib = nativeLib as unknown as { Window?: { all(): NativeWindow[] } } | null;
+  if (!lib?.Window) return [];
+  try {
+    return lib.Window.all()
+      .filter((w) => !w.isMinimized() && w.width() > 40 && w.height() > 20 && w.pid() !== process.pid)
+      .sort((a, b) => b.z() - a.z())
+      .map((w) => ({
+        title: w.title(),
+        app: w.appName(),
+        bounds: screen.screenToDipRect(null, { x: w.x(), y: w.y(), width: w.width(), height: w.height() }),
+      }));
+  } catch (err) {
+    console.warn('Window listing failed:', err);
+    return [];
+  }
+}
